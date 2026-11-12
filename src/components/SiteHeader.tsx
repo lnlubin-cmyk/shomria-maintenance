@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import InstallButton from "@/components/InstallButton";
@@ -32,6 +32,36 @@ function Chevron({ open }: { open: boolean }) {
         clipRule="evenodd"
       />
     </svg>
+  );
+}
+
+
+/**
+ * A menu leaf. An absolute URL leads to a separate app, so it opens in a new
+ * tab; internal paths keep the client-side navigation of next/link.
+ */
+function NavLink({
+  href,
+  onClick,
+  className,
+  children,
+}: {
+  href: string;
+  onClick: () => void;
+  className: string;
+  children: ReactNode;
+}) {
+  if (href.startsWith("http")) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={className}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={href} onClick={onClick} className={className}>
+      {children}
+    </Link>
   );
 }
 
@@ -98,6 +128,7 @@ export default function SiteHeader({
         { label: "שיעורי תורה", href: "/torah-lessons" },
         { label: "זמנים הלכתיים", href: "/halachic-times" },
         { label: "קו העירוב", href: "/eruv" },
+        { label: "קופת צדקה שומריה", href: "https://tzdaka.vercel.app/install" },
         ...torahDocs.map((d) => ({ label: d.subject, href: `/community/${d.id}` })),
       ],
     },
@@ -217,14 +248,14 @@ export default function SiteHeader({
                           {it.soon && <ComingSoon />}
                         </div>
                       ) : (
-                        <Link
+                        <NavLink
                           key={it.label}
                           href={it.href}
                           onClick={() => setOpenMenu(null)}
                           className="block rounded-lg px-3 py-2 text-sm text-gray-700 transition hover:bg-brand-50 hover:text-brand-700"
                         >
                           {it.label}
-                        </Link>
+                        </NavLink>
                       )
                     )}
                   </div>
@@ -353,14 +384,14 @@ export default function SiteHeader({
                             {it.soon && <ComingSoon />}
                           </div>
                         ) : (
-                          <Link
+                          <NavLink
                             key={it.label}
                             href={it.href}
                             onClick={() => setMobileOpen(false)}
                             className="block rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-brand-50 hover:text-brand-700"
                           >
                             {it.label}
-                          </Link>
+                          </NavLink>
                         )
                       )}
                     </div>

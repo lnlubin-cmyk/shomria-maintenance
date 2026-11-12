@@ -91,6 +91,15 @@ function Tile({
       </div>
     );
   }
+  // An absolute URL leads outside the portal (a separate app) — open it in a
+  // new tab so the installed PWA keeps its own page and history.
+  if (href.startsWith("http")) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className="group block">
+        {inner}
+      </a>
+    );
+  }
   return (
     <Link href={href} className="group block">
       {inner}
@@ -219,6 +228,13 @@ async function PortalSections() {
           <Tile href="/torah-lessons" tone="accent" icon="📖" title="שיעורי תורה" desc="שיעורי התורה בישוב." />
           <Tile href="/halachic-times" tone="accent" icon="🕰️" title="זמנים הלכתיים" desc="זמני היום לפי התאריך העברי." />
           <Tile href="/eruv" tone="accent" icon="🔗" title="קו העירוב" desc="מפת היקף העירוב וכללי הטלטול בשבת." />
+          <Tile
+            href="https://tzdaka.vercel.app/install"
+            tone="accent"
+            icon="🪙"
+            title="קופת צדקה שומריה"
+            desc="אפליקציה לתרומה לקופת הצדקה — לחצו להתקנה."
+          />
           {torah.map((d) => (
             <Tile
               key={d.id}
