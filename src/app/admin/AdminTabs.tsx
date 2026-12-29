@@ -14,6 +14,7 @@ import HomeMediaTab from "./HomeMediaTab";
 import HalachicTab from "./HalachicTab";
 import PrayerTimesTab from "./PrayerTimesTab";
 import TorahLessonsTab from "./TorahLessonsTab";
+import AliyahTab from "./AliyahTab";
 import ContactsTab from "./ContactsTab";
 import CampaignTab from "./CampaignTab";
 import type { PrayerSchedule } from "@/lib/prayer-times";
@@ -146,7 +147,7 @@ export default function AdminTabs({
   // ...and which leaf is selected inside each group (remembered per group).
   const [sub, setSub] = useState<Record<string, Tab>>({ people: "users", display: "community" });
   // Sub-tab inside the "תורה ותפילה" leaf.
-  const [religionSub, setReligionSub] = useState<"prayers" | "torah">("prayers");
+  const [religionSub, setReligionSub] = useState<"prayers" | "torah" | "aliyah">("prayers");
 
   const activeGroup = TOP.find((e) => e.kind === "group" && e.key === top) as
     | Extract<TopEntry, { kind: "group" }>
@@ -184,6 +185,7 @@ export default function AdminTabs({
               {([
                 { k: "prayers", label: "זמני תפילות" },
                 { k: "torah", label: "שיעורי תורה" },
+                { k: "aliyah", label: "הודעות לעולים לתורה" },
               ] as const).map((s) => (
                 <button
                   key={s.k}
@@ -200,6 +202,7 @@ export default function AdminTabs({
             </div>
             {religionSub === "prayers" && <PrayerTimesTab schedules={schedules} />}
             {religionSub === "torah" && <TorahLessonsTab lessons={lessons} />}
+            {religionSub === "aliyah" && <AliyahTab />}
           </div>
         );
       case "contacts":

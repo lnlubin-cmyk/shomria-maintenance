@@ -26,11 +26,12 @@ export interface Sms019Result {
 export async function sendSms019(
   phone: string,
   message: string,
-  opts: { test?: boolean } = {}
+  opts: { test?: boolean; source?: string } = {}
 ): Promise<Sms019Result> {
   const token = process.env.SMS019_API_TOKEN;
   const username = process.env.SMS019_USERNAME;
-  const source = process.env.SMS019_SENDER;
+  // A per-message sender name (must be approved on the 019 account), else the default.
+  const source = opts.source || process.env.SMS019_SENDER;
   if (!token || !username || !source) {
     return { ok: false, message: "SMS019 env not configured" };
   }
