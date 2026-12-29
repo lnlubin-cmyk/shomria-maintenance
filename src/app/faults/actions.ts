@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient, createAdminClient, getSession } from "@/lib/supabase/server";
-import { sendFaultSms, resendFaultSms, sendFaultStatusSms, FAULT_RECEIVED_MESSAGE } from "@/lib/fault-sms";
+import { sendFaultSms, resendFaultSms, FAULT_RECEIVED_MESSAGE } from "@/lib/fault-sms";
+import { applyFaultPatch } from "@/lib/fault-update";
 import { getBuildingFacts } from "@/lib/building-facts";
 import type { BuildingFact } from "@/lib/types";
 import {
@@ -222,24 +223,9 @@ export async function updateFaults(formData: FormData): Promise<ActionResult> {
 
   if (Object.keys(patch).length === 0) return { error: "לא בוצעו שינויים" };
 
-  // Capture prior statuses so we notify only when the status actually changes.
-  const prevStatus = new Map<number, string>();
-  if (patch.status) {
-    const { data: cur } = await supabase.from("faults").select("fault_number, status").in("fault_number", ids);
-    for (const f of cur ?? []) prevStatus.set(f.fault_number, f.status);
-  }
-
-  const { error } = await supabase.from("faults").update(patch).in("fault_number", ids);
-
-  if (error) return { error: "עדכון נכשל. נסה שוב." };
-
-  // Automatic SMS to each caller whose status changed.
-  if (patch.status && sendSms) {
-    const next = patch.status as FaultStatus;
-    for (const id of ids) {
-      if (prevStatus.get(id) !== next) await sendFaultStatusSms(id, next);
-    }
-  }
+  // Update, then the automatic SMS to each caller whose status changed.
+  const result = await applyFaultPatch(supabase, ids, patch, { sendSms });
+  if ("error" in result) return result;
 
   revalidatePath("/faults");
   return { ok: true };

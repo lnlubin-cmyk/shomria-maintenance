@@ -38,7 +38,8 @@ export function isAIConfigured(): boolean {
   return Boolean(provider && model && key);
 }
 
-async function resolveModel() {
+/** The configured model instance, for callers that need tool calling. */
+export async function resolveModel() {
   const { provider, model, key, baseURL } = config();
   if (!provider || !model || !key) throw new Error("AI not configured");
 
