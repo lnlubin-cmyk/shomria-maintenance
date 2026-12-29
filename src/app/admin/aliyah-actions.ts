@@ -45,7 +45,14 @@ export interface AliyahHistoryRow {
  * most recent Shabbat is the default pick) and the recent send history.
  */
 export async function getAliyahData(): Promise<
-  { parashot: Parasha[]; defaultParasha: string; history: AliyahHistoryRow[] } | { error: string }
+  | {
+      parashot: Parasha[];
+      defaultParasha: string;
+      history: AliyahHistoryRow[];
+      /** The saved wording per kind; a kind missing here uses the built-in default. */
+      templates: Partial<Record<OccasionKind, { body: string; updated_at: string }>>;
+    }
+  | { error: string }
 > {
   try {
     await requireReligiousEditor();
@@ -71,14 +78,43 @@ export async function getAliyahData(): Promise<
   const past = parashot.filter((p) => p.date <= today);
   const defaultParasha = (past[past.length - 1] ?? parashot[0])?.name ?? "";
 
-  const { data } = await createAdminClient()
-    .from("aliyah_messages")
-    .select("id, created_at, occasion_kind, occasion, resident_id, recipient_name, phone, sms_ok, sms_status")
-    .order("created_at", { ascending: false })
-    .limit(80);
+  const admin = createAdminClient();
+  const [{ data }, { data: saved }] = await Promise.all([
+    admin
+      .from("aliyah_messages")
+      .select("id, created_at, occasion_kind, occasion, resident_id, recipient_name, phone, sms_ok, sms_status")
+      .order("created_at", { ascending: false })
+      .limit(80),
+    admin.from("aliyah_templates").select("kind, body, updated_at"),
+  ]);
 
   const history = (data ?? []).map((r) => ({ ...r, phone: formatIsraeliPhone(r.phone) })) as AliyahHistoryRow[];
-  return { parashot: parashot.reverse(), defaultParasha, history };
+  const templates: Partial<Record<OccasionKind, { body: string; updated_at: string }>> = {};
+  for (const t of saved ?? []) templates[t.kind as OccasionKind] = { body: t.body, updated_at: t.updated_at };
+  return { parashot: parashot.reverse(), defaultParasha, history, templates };
+}
+
+/** Save the wording for a kind as its default (shown on every visit from now on). */
+export async function saveAliyahTemplate(kind: OccasionKind, body: string): Promise<{ ok: true } | { error: string }> {
+  let session;
+  try {
+    session = await requireReligiousEditor();
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  if (kind !== "shabbat" && kind !== "holiday") return { error: "סוג לא חוקי" };
+  const text = String(body ?? "").trim();
+  if (!text) return { error: "לא ניתן לשמור נוסח ריק" };
+  if (text.length > 1000) return { error: "הנוסח ארוך מדי" };
+
+  const { error } = await createAdminClient()
+    .from("aliyah_templates")
+    .upsert(
+      { kind, body: text, updated_by_user_id: session.user.id, updated_at: new Date().toISOString() },
+      { onConflict: "kind" }
+    );
+  if (error) return { error: "שמירת הנוסח נכשלה" };
+  return { ok: true };
 }
 
 export type AliyahRecipientInput = { residentId: string } | { phone: string; name: string };

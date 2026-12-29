@@ -13,6 +13,7 @@ import {
 import {
   getAliyahData,
   sendAliyahMessages,
+  saveAliyahTemplate,
   type AliyahHistoryRow,
   type AliyahSendResult,
   type Parasha,
@@ -45,6 +46,12 @@ export default function AliyahTab() {
   const [occasionPick, setOccasionPick] = useState("");
   const [occasionOther, setOccasionOther] = useState("");
   const [template, setTemplate] = useState(DEFAULT_TEMPLATES.shabbat);
+  // The saved wording per kind (falls back to the built-in default), and when it was saved.
+  const [saved, setSaved] = useState<Record<OccasionKind, string>>({ ...DEFAULT_TEMPLATES });
+  const [savedAt, setSavedAt] = useState<Partial<Record<OccasionKind, string>>>({});
+  const [templateLoaded, setTemplateLoaded] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [templateMsg, setTemplateMsg] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [history, setHistory] = useState<AliyahHistoryRow[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -66,6 +73,43 @@ export default function AliyahTab() {
     setParashot(r.parashot);
     setHistory(r.history);
     setOccasionPick((cur) => cur || r.defaultParasha);
+
+    const nextSaved = { ...DEFAULT_TEMPLATES };
+    const nextAt: Partial<Record<OccasionKind, string>> = {};
+    for (const k of ["shabbat", "holiday"] as const) {
+      const t = r.templates[k];
+      if (t) {
+        nextSaved[k] = t.body;
+        nextAt[k] = t.updated_at;
+      }
+    }
+    setSaved(nextSaved);
+    setSavedAt(nextAt);
+    // Load the saved wording into the editor once — later reloads (after a
+    // send) must not wipe what the gabbai is editing.
+    if (!templateLoaded) {
+      setTemplate(nextSaved[kind]);
+      setTemplateLoaded(true);
+    }
+  }
+
+  async function saveTemplate() {
+    setTemplateMsg(null);
+    setSavingTemplate(true);
+    try {
+      const r = await saveAliyahTemplate(kind, template);
+      if ("error" in r) {
+        setTemplateMsg(r.error);
+        return;
+      }
+      const body = template.trim();
+      setTemplate(body);
+      setSaved((s) => ({ ...s, [kind]: body }));
+      setSavedAt((s) => ({ ...s, [kind]: new Date().toISOString() }));
+      setTemplateMsg("הנוסח נשמר ✓");
+    } finally {
+      setSavingTemplate(false);
+    }
   }
 
   useEffect(() => {
@@ -75,7 +119,8 @@ export default function AliyahTab() {
   function switchKind(k: OccasionKind) {
     if (k === kind) return;
     setKind(k);
-    setTemplate(DEFAULT_TEMPLATES[k]);
+    setTemplate(saved[k]);
+    setTemplateMsg(null);
     setOccasionOther("");
     setOccasionPick(k === "shabbat" ? (parashot.find((p) => p.date <= todayIso())?.name ?? "") : "");
   }
@@ -89,16 +134,21 @@ export default function AliyahTab() {
   // recent sends count: the same parasha comes round again next year, and
   // ראש חודש every month, so an older send with the same name is a different
   // occasion. Matched by resident id, or by phone for guests (not by name).
-  const alreadySent = useMemo(() => {
+  const { alreadySent, sentRows } = useMemo(() => {
     const since = Date.now() - DUPLICATE_WINDOW_DAYS * 86400_000;
     const keys = new Set<string>();
-    for (const h of history) {
-      if (h.occasion !== occasion || !h.sms_ok || new Date(h.created_at).getTime() < since) continue;
-      if (h.resident_id) keys.add(`r:${h.resident_id}`);
-      keys.add(`p:${phoneKey(h.phone)}`);
+    const rows: AliyahHistoryRow[] = [];
+    if (occasion) {
+      for (const h of history) {
+        if (h.occasion !== occasion || h.occasion_kind !== kind || !h.sms_ok) continue;
+        if (new Date(h.created_at).getTime() < since) continue;
+        if (h.resident_id) keys.add(`r:${h.resident_id}`);
+        keys.add(`p:${phoneKey(h.phone)}`);
+        rows.push(h);
+      }
     }
-    return keys;
-  }, [history, occasion]);
+    return { alreadySent: keys, sentRows: rows };
+  }, [history, occasion, kind]);
 
   const wasSent = (r: Recipient) =>
     r.kind === "resident" ? alreadySent.has(`r:${r.residentId}`) : alreadySent.has(`p:${phoneKey(r.phone)}`);
@@ -109,6 +159,7 @@ export default function AliyahTab() {
       setError("התושב כבר ברשימה");
       return;
     }
+    if (alreadySent.has(`r:${pickedId}`) && !confirm(`${pickedLabel} כבר קיבל הודעה על ${occasion}. להוסיף בכל זאת?`)) return;
     setRecipients((rs) => [...rs, { key: `r-${pickedId}`, kind: "resident", residentId: pickedId, name: pickedLabel }]);
     setPickedId(null);
     setPickedLabel("");
@@ -122,6 +173,11 @@ export default function AliyahTab() {
       setError("יש להזין מספר טלפון תקין");
       return;
     }
+    if (recipients.some((r) => r.kind === "phone" && phoneKey(r.phone) === phoneKey(guestPhone))) {
+      setError("המספר כבר ברשימה");
+      return;
+    }
+    if (alreadySent.has(`p:${phoneKey(guestPhone)}`) && !confirm(`למספר זה כבר נשלחה הודעה על ${occasion}. להוסיף בכל זאת?`)) return;
     setRecipients((rs) => [
       ...rs,
       { key: `p-${digits}-${Date.now()}`, kind: "phone", phone: guestPhone.trim(), name: guestName.trim() },
@@ -222,14 +278,42 @@ export default function AliyahTab() {
       {/* 2. Message */}
       <div className="card space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-gray-900">2. נוסח ההודעה</h2>
+          <h2 className="font-semibold text-gray-900">2. נוסח ההודעה ({OCCASION_LABELS[kind]})</h2>
+          <span className="text-xs text-gray-500">
+            {savedAt[kind] ? `נוסח שמור · עודכן ${formatDate(savedAt[kind]!)}` : "נוסח ברירת המחדל של המערכת"}
+          </span>
+        </div>
+        <textarea
+          className="field min-h-[140px]"
+          value={template}
+          onChange={(e) => {
+            setTemplate(e.target.value);
+            setTemplateMsg(null);
+          }}
+        />
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          {template.trim() !== saved[kind] && (
+            <>
+              <button type="button" className="btn-secondary" disabled={savingTemplate || !template.trim()} onClick={saveTemplate}>
+                {savingTemplate ? "שומר…" : "שמירת הנוסח"}
+              </button>
+              <button type="button" className="text-brand-600 hover:underline" onClick={() => setTemplate(saved[kind])}>
+                ביטול השינויים
+              </button>
+            </>
+          )}
           {template !== DEFAULT_TEMPLATES[kind] && (
-            <button type="button" className="text-sm text-brand-600 hover:underline" onClick={() => setTemplate(DEFAULT_TEMPLATES[kind])}>
-              שחזור הנוסח המקורי
+            <button type="button" className="text-gray-500 hover:underline" onClick={() => setTemplate(DEFAULT_TEMPLATES[kind])}>
+              חזרה לנוסח המקורי של המערכת
             </button>
           )}
+          {templateMsg && <span className={templateMsg.includes("✓") ? "text-emerald-700" : "text-red-700"}>{templateMsg}</span>}
         </div>
-        <textarea className="field min-h-[140px]" value={template} onChange={(e) => setTemplate(e.target.value)} />
+        {template.trim() !== saved[kind] && (
+          <p className="text-xs text-amber-700">
+            יש שינויים שלא נשמרו. אפשר לשלוח כך (חד-פעמי), או לשמור כדי שהנוסח יופיע גם בפעמים הבאות.
+          </p>
+        )}
         <p className="text-xs text-gray-500">
           השדות בסוגריים המרובעים מתמלאים אוטומטית: [שם התורם] — שם העולה; [שם השבת] / [שם החג/אירוע] — הבחירה למעלה.
         </p>
@@ -245,6 +329,16 @@ export default function AliyahTab() {
       {/* 3. Recipients */}
       <div className="card space-y-4">
         <h2 className="font-semibold text-gray-900">3. העולים לתורה</h2>
+
+        {sentRows.length > 0 && (
+          <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">
+            <div className="mb-1 font-semibold">
+              כבר קיבלו הודעה על {kind === "shabbat" ? `שבת ${occasion}` : occasion} ({sentRows.length}):
+            </div>
+            <div>{sentRows.map((h) => h.recipient_name || h.phone).join(" · ")}</div>
+            <div className="mt-1 text-xs text-emerald-800">אפשר להוסיף עולים נוספים ולשלוח רק להם.</div>
+          </div>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
           <div>
@@ -320,6 +414,7 @@ export default function AliyahTab() {
 
         {results && (
           <ul className="space-y-1 text-sm">
+            <li className="text-gray-600">תוצאות השליחה האחרונה:</li>
             {results.map((r, i) => (
               <li key={i} className={r.ok ? "text-emerald-700" : "text-red-700"}>
                 {r.ok ? "✓" : "✗"} {r.name}
