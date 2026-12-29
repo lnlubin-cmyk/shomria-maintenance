@@ -292,15 +292,19 @@ export default function AliyahTab() {
           }}
         />
         <div className="flex flex-wrap items-center gap-3 text-sm">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={savingTemplate || !template.trim() || template.trim() === saved[kind]}
+            title={template.trim() === saved[kind] ? "ערכו את הנוסח כדי לשמור" : undefined}
+            onClick={saveTemplate}
+          >
+            {savingTemplate ? "שומר…" : "שמירת הנוסח"}
+          </button>
           {template.trim() !== saved[kind] && (
-            <>
-              <button type="button" className="btn-secondary" disabled={savingTemplate || !template.trim()} onClick={saveTemplate}>
-                {savingTemplate ? "שומר…" : "שמירת הנוסח"}
-              </button>
-              <button type="button" className="text-brand-600 hover:underline" onClick={() => setTemplate(saved[kind])}>
-                ביטול השינויים
-              </button>
-            </>
+            <button type="button" className="text-brand-600 hover:underline" onClick={() => setTemplate(saved[kind])}>
+              ביטול השינויים
+            </button>
           )}
           {template !== DEFAULT_TEMPLATES[kind] && (
             <button type="button" className="text-gray-500 hover:underline" onClick={() => setTemplate(DEFAULT_TEMPLATES[kind])}>
